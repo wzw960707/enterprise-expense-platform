@@ -1,0 +1,311 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "sqlite"
+  url      = env("DATABASE_URL")
+}
+
+model Department {
+  id        String       @id @default(cuid())
+  name      String       @unique
+  parentId  String?
+  parent    Department?  @relation("Tree", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Department[] @relation("Tree")
+  employees User[]
+  centers   CostCenter[]
+  budgets   Budget[]
+  documents Document[]
+}
+
+model CostCenter {
+  id         String     @id @default(cuid())
+  code       String     @unique
+  name       String
+  deptId     String
+  department Department @relation(fields: [deptId], references: [id])
+  ownerId    String?
+  owner      User?      @relation("Owner", fields: [ownerId], references: [id])
+  staff      User[]
+  budgets    Budget[]
+  documents  Document[]
+}
+
+model User {
+  id         String        @id @default(cuid())
+  name       String
+  email      String        @unique
+  hash       String
+  grade      String
+  active     Boolean       @default(true)
+  demo       Boolean       @default(false)
+  deptId     String
+  department Department    @relation(fields: [deptId], references: [id])
+  centerId   String
+  center     CostCenter    @relation(fields: [centerId], references: [id])
+  managerId  String?
+  manager    User?         @relation("Manager", fields: [managerId], references: [id], onDelete: Restrict)
+  reports    User[]        @relation("Manager")
+  centers    CostCenter[]  @relation("Owner")
+  roles      Role[]
+  sessions   Session[]
+  documents  Document[]
+  tasks      Task[]
+  copies     Copy[]
+  payments   Payment[]
+  logs       Audit[]
+  entries    BudgetEntry[]
+}
+
+model Role {
+  id          String @id @default(cuid())
+  name        String @unique
+  permissions Json
+  members     User[]
+}
+
+model Session {
+  id      String   @id
+  userId  String
+  user    User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expires DateTime
+
+  @@index([expires])
+}
+
+model Subject {
+  id        String     @id @default(cuid())
+  code      String     @unique
+  name      String
+  parentId  String?
+  parent    Subject?   @relation("Subjects", fields: [parentId], references: [id], onDelete: Restrict)
+  children  Subject[]  @relation("Subjects")
+  active    Boolean    @default(true)
+  lines     Line[]
+  budgets   Budget[]
+  standards Standard[]
+}
+
+model Standard {
+  id        String  @id @default(cuid())
+  grade     String
+  city      String
+  subjectId String
+  subject   Subject @relation(fields: [subjectId], references: [id])
+  ceiling   Int
+  hard      Boolean
+
+  @@unique([grade, city, subjectId])
+}
+
+model Budget {
+  id         String        @id @default(cuid())
+  scopeKey   String        @unique
+  deptId     String?
+  department Department?   @relation(fields: [deptId], references: [id])
+  centerId   String?
+  center     CostCenter?   @relation(fields: [centerId], references: [id])
+  subjectId  String?
+  subject    Subject?      @relation(fields: [subjectId], references: [id])
+  period     String
+  limit      BigInt
+  frozen     BigInt        @default(0)
+  spent      BigInt        @default(0)
+  hard       Boolean
+  version    Int           @default(0)
+  holds      Hold[]
+  entries    BudgetEntry[]
+
+  @@index([period])
+}
+
+model Hold {
+  budgetId   String
+  budget     Budget   @relation(fields: [budgetId], references: [id])
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id])
+  amount     Int
+
+  @@id([documentId, budgetId])
+}
+
+model BudgetEntry {
+  id          String    @id @default(cuid())
+  actorId     String
+  actor       User      @relation(fields: [actorId], references: [id])
+  budgetId    String
+  budget      Budget    @relation(fields: [budgetId], references: [id])
+  documentId  String?
+  document    Document? @relation(fields: [documentId], references: [id])
+  action      String
+  deltaLimit  BigInt    @default(0)
+  deltaFrozen BigInt    @default(0)
+  deltaSpent  BigInt    @default(0)
+  note        String    @default("")
+  createdAt   DateTime  @default(now())
+
+  @@index([budgetId, createdAt])
+}
+
+model Template {
+  kind           String     @id
+  name           String     @unique
+  enabled        Boolean    @default(true)
+  pattern        String
+  fields         Json
+  requireInvoice Boolean    @default(false)
+  documents      Document[]
+  version        Int        @default(0)
+}
+
+model Sequence {
+  key   String @id
+  value Int
+}
+
+model Workflow {
+  id       String  @id @default(cuid())
+  name     String  @unique
+  kinds    Json
+  steps    Json
+  cc       Json
+  enabled  Boolean @default(true)
+  priority Int     @unique
+  version  Int     @default(0)
+}
+
+model Document {
+  id            String        @id @default(cuid())
+  code          String        @unique
+  kind          String
+  template      Template      @relation(fields: [kind], references: [kind])
+  authorId      String
+  author        User          @relation(fields: [authorId], references: [id])
+  deptId        String
+  department    Department    @relation(fields: [deptId], references: [id])
+  centerId      String
+  center        CostCenter    @relation(fields: [centerId], references: [id])
+  title         String
+  note          String
+  date          String
+  fields        Json
+  fieldSnapshot Json
+  total         Int
+  status        String
+  risks         Json
+  allocations   Json          @default("[]")
+  workflow      String?
+  plan          Json
+  cycle         Int           @default(0)
+  step          Int           @default(0)
+  version       Int           @default(0)
+  loanId        String?
+  loan          Document?     @relation("Loan", fields: [loanId], references: [id], onDelete: Restrict)
+  offsets       Document[]    @relation("Loan")
+  offset        Int           @default(0)
+  outstanding   Int           @default(0)
+  reserved      Int           @default(0)
+  priorId       String?
+  prior         Document?     @relation("Prior", fields: [priorId], references: [id], onDelete: Restrict)
+  claims        Document[]    @relation("Prior")
+  priorLock     String?       @unique
+  createdAt     DateTime      @default(now())
+  updatedAt     DateTime      @updatedAt
+  submittedAt   DateTime?
+  lines         Line[]
+  invoices      Invoice[]
+  holds         Hold[]
+  entries       BudgetEntry[]
+  tasks         Task[]
+  copies        Copy[]
+  logs          Audit[]
+  payment       Payment?
+
+  @@index([authorId, updatedAt])
+  @@index([status, kind])
+  @@index([deptId, date])
+}
+
+model Line {
+  id         String   @id @default(cuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  subjectId  String
+  subject    Subject  @relation(fields: [subjectId], references: [id])
+  city       String
+  quantity   Int
+  amount     Int
+  memo       String
+}
+
+model Invoice {
+  id         String   @id @default(cuid())
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id], onDelete: Cascade)
+  number     String
+  occupied   String?  @unique
+  seller     String
+  date       String
+  amount     Int
+
+  @@index([number])
+}
+
+model Task {
+  id         String    @id @default(cuid())
+  documentId String
+  document   Document  @relation(fields: [documentId], references: [id])
+  cycle      Int
+  step       Int
+  label      String
+  mode       String
+  extra      Boolean   @default(false)
+  userId     String
+  user       User      @relation(fields: [userId], references: [id])
+  status     String
+  comment    String?
+  actedAt    DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@index([userId, status])
+  @@index([documentId, cycle, step])
+}
+
+model Copy {
+  documentId String
+  document   Document @relation(fields: [documentId], references: [id])
+  userId     String
+  user       User     @relation(fields: [userId], references: [id])
+
+  @@id([documentId, userId])
+}
+
+model Payment {
+  id         String   @id @default(cuid())
+  documentId String   @unique
+  document   Document @relation(fields: [documentId], references: [id])
+  cashierId  String
+  cashier    User     @relation(fields: [cashierId], references: [id])
+  serial     String   @unique
+  reference  String   @unique
+  direction  String
+  amount     Int
+  offset     Int
+  createdAt  DateTime @default(now())
+}
+
+model Audit {
+  id         String    @id @default(cuid())
+  actorId    String
+  actor      User      @relation(fields: [actorId], references: [id])
+  documentId String?
+  document   Document? @relation(fields: [documentId], references: [id])
+  action     String
+  target     String
+  detail     String
+  createdAt  DateTime  @default(now())
+
+  @@index([documentId, createdAt])
+  @@index([createdAt])
+}

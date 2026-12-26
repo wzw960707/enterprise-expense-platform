@@ -1,0 +1,1 @@
+ALTER TABLE "Document" ADD COLUMN "allocations" JSONB NOT NULL DEFAULT '[]';
